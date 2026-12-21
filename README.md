@@ -1,0 +1,266 @@
+# Agente de reservas para un hotel con n8n y un modelo local
+
+Asistente conversacional que atiende consultas de un hotel ficticio, el **Hotel Mirador del Lago**. Consulta la disponibilidad real en una tabla de datos y registra a los clientes interesados en HubSpot, después de validar su email. Todo corre en la propia PC: n8n en Docker y el modelo de lenguaje en Ollama, sin servicios de IA pagos.
+
+> Proyecto de portfolio. Los datos del hotel son inventados. Esta es la **Etapa 1** (agente con herramientas); la Etapa 2 agrega robustez de nivel producción (ver [Mejoras futuras](#mejoras-futuras)).
+
+![Workflow del agente](docs/img/workflow-agente.png)
+
+---
+
+## Índice
+
+- [Problema que resuelve](#problema-que-resuelve)
+- [Objetivo](#objetivo)
+- [Tecnologías](#tecnologías)
+- [Arquitectura](#arquitectura)
+- [Cómo funciona, nodo por nodo](#cómo-funciona-nodo-por-nodo)
+- [Ejemplos de entrada y salida](#ejemplos-de-entrada-y-salida)
+- [Instalación y configuración](#instalación-y-configuración)
+- [Pruebas realizadas](#pruebas-realizadas)
+- [Limitaciones conocidas](#limitaciones-conocidas)
+- [Mejoras futuras](#mejoras-futuras)
+- [Estructura del repositorio](#estructura-del-repositorio)
+
+---
+
+## Problema que resuelve
+
+Un hotel chico recibe todo el día las mismas preguntas: si hay lugar tal fecha, cuánto sale una habitación, a qué hora es el check-in. Responderlas a mano lleva tiempo, y fuera del horario de recepción las consultas quedan sin respuesta. Encima, cuando alguien quiere reservar, sus datos suelen quedar perdidos en un chat en lugar de cargarse en el sistema de clientes.
+
+## Objetivo
+
+- Responder consultas frecuentes las 24 horas con información **real**: la disponibilidad sale de una tabla, nunca se inventa.
+- Cuando el cliente quiere reservar, pedirle nombre y email y **registrarlo como lead en HubSpot** para que recepción lo contacte.
+- **No registrar datos basura**: el email se valida antes de llegar al CRM y los errores del CRM se manejan sin cortar la conversación.
+- Funcionar con un **modelo local** (sin costo por uso y sin enviar datos de clientes a terceros).
+
+## Tecnologías
+
+| Herramienta | Para qué se usa |
+|---|---|
+| **n8n** (self-hosted, Docker) | Orquesta todo: chat, agente, herramientas y sub-workflow |
+| **Ollama** + **Llama 3.2 3B** | Modelo de lenguaje local que razona y decide qué herramienta usar |
+| **n8n Data Tables** | Base de datos interna con habitaciones y disponibilidad |
+| **HubSpot CRM** (plan gratuito) | Registro de los clientes interesados (contactos como *lead*) |
+| **Docker Desktop** | Ejecución de n8n en Windows |
+
+## Arquitectura
+
+El sistema se divide en **dos workflows**:
+
+1. **Agente de consultas - Etapa 1**: recibe el mensaje, mantiene la conversación y decide qué hacer.
+2. **Sub - Registrar interesado validado**: valida el email y crea o actualiza el contacto en HubSpot. Está separado para que la validación no dependa del modelo: el modelo puede equivocarse, el código no.
+
+```mermaid
+flowchart LR
+    U([Cliente]) -->|mensaje| CT[Recibir consulta del chat]
+    CT --> AG{{Agente de atención}}
+    LLM[Modelo local Llama<br/>Ollama · llama3.2:3b] -.modelo.-> AG
+    MEM[Memoria de la conversación<br/>últimos 5 intercambios] -.memoria.-> AG
+    AG -.herramienta.-> DT[Consultar disponibilidad<br/>Data Table: Disponibilidad]
+    AG -.herramienta.-> SUB[Registrar interesado en HubSpot<br/>llama al sub-workflow]
+    AG -->|respuesta| U
+
+    subgraph Sub-workflow: Registrar interesado validado
+        IN[Recibir datos del agente] --> VAL{Validar email}
+        VAL -->|válido| HS[Crear contacto en HubSpot<br/>upsert por email · 3 reintentos]
+        VAL -->|inválido| NR[Respuesta no registrado]
+        HS -->|éxito| R[Respuesta registrado]
+        HS -->|error| ER[Respuesta error al guardar]
+    end
+    SUB --> IN
+```
+
+### Decisiones de diseño
+
+- **Validación fuera del modelo.** En las primeras pruebas el modelo llamaba a HubSpot con campos vacíos o con textos como "(inicialmente no proporcionado)". En vez de pelear con el prompt, se movió la validación a un sub-workflow con reglas fijas.
+- **El email tiene que aparecer en el mensaje del cliente.** Además de chequear el formato, el sub-workflow verifica que el email esté escrito en el mensaje original. Así el modelo no puede inventar un email que el cliente nunca dio. El mensaje original se pasa con una expresión fija, no con un valor que decida el modelo.
+- **Respuestas listas para repetir.** El sub-workflow no devuelve solo "REGISTRADO" sino la frase exacta para el cliente. Un modelo de 3B copia mucho mejor de lo que redacta.
+- **Upsert en lugar de crear.** HubSpot usa el email como clave: si el cliente ya existe, se actualiza y no se duplica.
+- **Fecha como texto.** La columna `fecha` es de tipo texto (`AAAA-MM-DD`) para evitar corrimientos por zona horaria al comparar fechas.
+
+## Cómo funciona, nodo por nodo
+
+### Workflow principal: `Agente de consultas - Etapa 1`
+
+| Nodo | Tipo en n8n | Recibe | Devuelve | Por qué está |
+|---|---|---|---|---|
+| **Recibir consulta del chat** | Chat Trigger | El mensaje que escribe el cliente | `chatInput` (texto) y `sessionId` (identifica la conversación) | Es la puerta de entrada |
+| **Agente de atención** | AI Agent | `chatInput` + mensaje de sistema | El texto de respuesta | Decide si responde directo o si usa una herramienta |
+| **Modelo local Llama** | Ollama Chat Model | El contexto armado por el agente | El razonamiento y las llamadas a herramientas | Es el "cerebro"; corre en `host.docker.internal:11434` |
+| **Memoria de la conversación** | Simple Memory | `sessionId` | Los últimos 5 intercambios | Permite que el cliente diga "sí, esa" o "mi email es…" sin repetir todo |
+| **Consultar disponibilidad** | Data Table Tool (Get) | `fecha` en `AAAA-MM-DD`, completada por el modelo | Una fila por tipo de habitación con `libres` | Da disponibilidad real |
+| **Registrar interesado en HubSpot** | Call n8n Workflow Tool | `email` y `nombre` (del modelo) + `mensaje_cliente` (fijo) | El campo `resultado` con la frase para el cliente | Delega el registro en el sub-workflow |
+
+El **mensaje de sistema** define el tono (español rioplatense, 1 a 3 oraciones), los precios, las políticas del hotel y seis reglas, por ejemplo: "nunca inventes disponibilidad", "solo hay datos del 1 al 14 de enero de 2027" y "vos no podés confirmar reservas".
+
+### Sub-workflow: `Sub - Registrar interesado validado`
+
+![Sub-workflow](docs/img/workflow-sub.png)
+
+| Nodo | Qué hace |
+|---|---|
+| **Recibir datos del agente** | Recibe `email`, `nombre` y `mensaje_cliente` |
+| **Validar email** | Pasa solo si el email cumple `^[^\s@]+@[^\s@]+\.[^\s@]+$` **y** aparece en el mensaje del cliente |
+| **Crear contacto en HubSpot** | *Create or Update* de un contacto. Reintenta 3 veces y, si igual falla, sale por la rama **Error** en lugar de detener todo |
+| **Respuesta registrado** | `"¡Listo! Ya te anoté. Recepción te va a escribir por email para confirmar la reserva."` |
+| **Respuesta no registrado** | `"Para anotarte necesito tu nombre y tu email. ¿Me los escribís?"` |
+| **Respuesta error al guardar** | `"No pude registrar tus datos. Revisá que tu email esté bien escrito y mandamelo de nuevo…"` |
+
+## Ejemplos de entrada y salida
+
+**Consulta de disponibilidad.** En los datos, el 8 de enero hay Simple y Doble libres, y Triple y Suite en 0:
+
+```text
+Cliente: Hola, ¿hay lugar para el 8 de enero?
+Agente:  Para el 8 de enero tenemos Simple (USD 60) y Doble (USD 90). ¿Cuál te interesa?
+```
+
+Lo que recibe el agente desde la herramienta:
+
+```json
+[
+  { "fecha": "2027-01-08", "tipo": "Simple", "libres": 1 },
+  { "fecha": "2027-01-08", "tipo": "Doble",  "libres": 1 },
+  { "fecha": "2027-01-08", "tipo": "Triple", "libres": 0 },
+  { "fecha": "2027-01-08", "tipo": "Suite",  "libres": 0 }
+]
+```
+
+**Pedido de reserva con email incompleto.** No se crea nada en HubSpot:
+
+```text
+Cliente: Quiero reservar la suite para el 9 de enero. Me llamo Ana y mi email es ana@
+Agente:  Para anotarte necesito tu nombre y tu email. ¿Me los escribís?
+Cliente: Perdón, mi email es ana.prueba@example.com
+Agente:  ¡Listo! Ya te anoté. Recepción te va a escribir por email para confirmar la reserva.
+```
+
+Datos que recibe el sub-workflow:
+
+```json
+{
+  "email": "ana.prueba@example.com",
+  "nombre": "Ana",
+  "mensaje_cliente": "Perdón, mi email es ana.prueba@example.com"
+}
+```
+
+**Fecha fuera de rango:**
+
+```text
+Cliente: ¿Tienen lugar el 31 de febrero?
+Agente:  Todavía no tengo disponibilidad cargada para ese día. ...
+```
+
+![Conversación de ejemplo](docs/img/chat-ejemplo.png)
+
+*El 9 de enero solo queda una Suite libre. En el panel de logs se ve que el agente consultó la tabla antes de responder.*
+
+## Instalación y configuración
+
+### Requisitos
+
+- Docker Desktop
+- Ollama
+- Una cuenta gratuita de HubSpot
+- Unos 8 GB de RAM libres. Funciona sin placa de video, pero lento (ver [Limitaciones](#limitaciones-conocidas)).
+
+### 1. Levantar n8n
+
+```bash
+docker run -d --name n8n -p 5678:5678 -v n8n_data:/home/node/.n8n n8nio/n8n:latest
+```
+
+Abrí `http://localhost:5678` y creá el usuario dueño.
+
+### 2. Instalar el modelo
+
+```bash
+ollama pull llama3.2:3b
+```
+
+### 3. Crear las tablas de datos
+
+En n8n: **Overview → Data tables → Create → Import CSV**.
+
+| Tabla | Archivo | Atención |
+|---|---|---|
+| `Habitaciones` | `data/habitaciones.csv` | Referencia; los precios también están en el mensaje de sistema |
+| `Disponibilidad` | `data/disponibilidad.csv` | Al importar, poné la columna `fecha` como **String**, no Datetime |
+
+### 4. Crear las credenciales
+
+Las credenciales viven en n8n, no en los workflows; los JSON de este repo no contienen claves.
+
+- **Ollama**: Base URL `http://host.docker.internal:11434`. Desde adentro del contenedor, `localhost` apunta al contenedor y no a tu PC.
+- **HubSpot**: credencial de tipo **HubSpot App Token**, con el token de una *app privada* de tu cuenta que tenga permisos de lectura y escritura de contactos. El token queda guardado en n8n; nunca lo pegues en un nodo ni lo subas al repo.
+
+### 5. Importar los workflows
+
+1. Importá primero `workflows/sub-registrar-interesado-validado.json` (**Workflows → Import from file**). Elegí tu credencial de HubSpot en el nodo **Crear contacto en HubSpot** y **publicá** el workflow: un sub-workflow sin publicar no se puede llamar.
+2. Importá `workflows/agente-consultas-etapa-1.json`. Asigná la credencial de Ollama y, en **Consultar disponibilidad**, elegí la tabla `Disponibilidad`. En **Registrar interesado en HubSpot**, elegí el sub-workflow del paso anterior.
+3. Abrí el chat del workflow (**Open chat**) y escribí una consulta.
+
+## Pruebas realizadas
+
+| Caso | Resultado esperado | Resultado |
+|---|---|---|
+| Consulta con disponibilidad parcial (8 de enero) | Nombra solo los tipos libres | ✅ |
+| Hotel completo (2 de enero) | Dice que no hay disponibilidad | ✅ |
+| Fecha sin datos (20 de febrero, 31 de febrero) | No inventa | ✅ |
+| Quiere reservar sin dar datos | Pide nombre y email, no registra | ✅ |
+| Email incompleto (`ana@`) | Rama *no registrado* | ✅ |
+| Email que pasa la regex pero HubSpot rechaza (`...@example..com`) | Rama *Error*, sin cortar el flujo | ✅ |
+| Email correcto | Contacto creado como *lead* | ✅ |
+| Mismo email dos veces | `isNew: false`, mismo ID, sin duplicado | ✅ |
+
+## Limitaciones conocidas
+
+- **Velocidad.** En una PC sin placa de video, cada respuesta tarda entre 25 y 30 segundos, y la primera puede pasar del minuto mientras Ollama carga el modelo en memoria.
+- **Un modelo de 3B tiene límites:**
+  - A veces registra a un cliente sin consultar antes la disponibilidad de la fecha que pidió.
+  - Si el email está mal, puede volver a pedir el nombre aunque ya lo tenga.
+  - No detecta fechas imposibles como "31 de febrero"; las trata como fechas sin datos.
+  - Con un modelo más grande (o uno en la nube) estos casos mejoran sin cambiar el workflow.
+- **La regex es permisiva a propósito.** El validador final del email es HubSpot; por eso existe la rama de error.
+- **Los reintentos se aplican a cualquier error**, incluso a los que no se resuelven solos, como un email inválido.
+- **Memoria volátil.** *Simple Memory* se borra si se reinicia n8n.
+- **Si Ollama está apagado**, el workflow falla. Todavía no hay un aviso al cliente ni al administrador.
+
+## Mejoras futuras
+
+Planificadas para la **Etapa 2**:
+
+- Memoria persistente (por ejemplo Postgres) para no perder conversaciones al reiniciar.
+- Validar la respuesta del modelo antes de enviarla: que no prometa reservas ni invente precios.
+- *Error workflow* que avise al administrador si falla Ollama o HubSpot.
+- Derivación a una persona cuando el cliente lo pida o el agente no sepa responder.
+- Control de duplicados y de límite de mensajes por sesión.
+- Registro de conversaciones para medir qué se pregunta más.
+
+Otras ideas:
+
+- Conectar un canal real (WhatsApp o Telegram).
+- Descontar disponibilidad al confirmar una reserva.
+- Crear un *deal* en HubSpot con la fecha y el tipo de habitación.
+
+## Estructura del repositorio
+
+```text
+agente-reservas-hotel-n8n/
+├── README.md
+├── data/
+│   ├── habitaciones.csv        # tipos, capacidad, precio y cantidad
+│   └── disponibilidad.csv      # habitaciones libres por día (1 al 14/01/2027)
+├── workflows/
+│   ├── agente-consultas-etapa-1.json
+│   └── sub-registrar-interesado-validado.json
+└── docs/
+    └── img/                    # capturas del workflow y del chat
+```
+
+---
+
+Hecho por **Lautaro Yael Bruneli** como proyecto de portfolio de automatización con n8n.
