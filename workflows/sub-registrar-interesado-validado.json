@@ -1,0 +1,216 @@
+{
+  "name": "Sub - Registrar interesado validado",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "email"
+            },
+            {
+              "name": "nombre"
+            },
+            {
+              "name": "mensaje_cliente"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ee3a53d2-1b4d-4299-9def-8997c6d3c99d",
+      "name": "Recibir datos del agente"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "625035b0-3b54-43f9-887c-93843b75c12e",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            },
+            {
+              "id": "b6ae328b-ba19-4d15-b9af-b36950dabb4a",
+              "leftValue": "={{ $json.mensaje_cliente.toLowerCase() }}",
+              "rightValue": "={{ $json.email.toLowerCase() }}",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        224,
+        0
+      ],
+      "id": "c7a556ed-da4c-4fff-b2f0-d9413823468b",
+      "name": "Validar email"
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $json.email }}",
+        "additionalFields": {
+          "firstName": "={{  $json.nombre  }}"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "22ffeeb8-2e81-4544-82d9-00bd2d93abcf",
+      "name": "Crear contacto en HubSpot",
+      "retryOnFail": true,
+      "credentials": {
+        "hubspotAppToken": {
+          "name": "HubSpot - n8n Leads"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f6916bbc-22fb-4c7f-ad06-32e3ecf44947",
+              "name": "resultado",
+              "value": "REGISTRADO. Respondé exactamente: \"¡Listo! Ya te anoté. Recepción te va a escribir por email para confirmar la reserva.\"",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "66279692-c269-4ebf-b9c8-2a68738238ef",
+      "name": "Respuesta registrado"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "eb56e768-4e26-435c-8545-b88d013877f7",
+              "name": "resultado",
+              "value": "NO REGISTRADO. Respondé exactamente: \"Para anotarte necesito tu nombre y tu email. ¿Me los escribís?\"",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        96
+      ],
+      "id": "f510c3d4-5330-4823-8c8b-4c33e451a0d8",
+      "name": "Respuesta no registrado"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "37c6b361-71b8-46f8-aea0-77970cbce341",
+              "name": "resultado",
+              "value": "NO REGISTRADO. Respondé exactamente: \"No pude registrar tus datos. Revisá que tu email esté bien escrito y mandamelo de nuevo. Si está bien, probá en unos minutos.\"",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        720,
+        48
+      ],
+      "id": "eb8d276a-71fb-4b2f-ad23-05dd2cfe18ea",
+      "name": "Respuesta error al guardar"
+    }
+  ],
+  "connections": {
+    "Recibir datos del agente": {
+      "main": [
+        [
+          {
+            "node": "Validar email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar email": {
+      "main": [
+        [
+          {
+            "node": "Crear contacto en HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respuesta no registrado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear contacto en HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Respuesta registrado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respuesta error al guardar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}
