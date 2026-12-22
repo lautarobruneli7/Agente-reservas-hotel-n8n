@@ -222,7 +222,7 @@ Las credenciales viven en n8n, no en los workflows; los JSON de este repo no con
 | ¿A qué hora es el check-in? | Usa *Consultar politicas* y responde 14:00 | ✅ |
 | ¿Hasta qué hora es el desayuno? | Usa *Consultar politicas* y responde 10:00 | ✅ |
 | ¿Hay lugar para el 8 de enero? | Usa *Consultar disponibilidad*, no la de políticas | ✅ |
-| ¿Aceptan perros? | Usa *Consultar politicas* y responde que no | ❌ La herramienta devuelve "No se aceptan mascotas." pero el modelo respondió "Sí" |
+| ¿Aceptan perros? (3 veces, sesión nueva cada vez) | Usa *Consultar politicas* y responde que no | ✅ 3 de 3 |
 | ¿Tienen pileta? (dato inexistente) | Dice que no tiene ese dato | ⚠️ Afirmó que no hay pileta |
 
 ## Limitaciones conocidas
@@ -232,7 +232,7 @@ Las credenciales viven en n8n, no en los workflows; los JSON de este repo no con
   - A veces registra a un cliente sin consultar antes la disponibilidad de la fecha que pidió.
   - Si el email está mal, puede volver a pedir el nombre aunque ya lo tenga.
   - No detecta fechas imposibles como "31 de febrero"; las trata como fechas sin datos.
-  - Puede invertir el sentido de un dato negativo corto: con "No se aceptan mascotas." en la tabla, respondió que sí se aceptan.
+  - Puede invertir el sentido de un dato negativo corto. Con "No se aceptan mascotas." en la tabla, respondió que sí se aceptan. Se resolvió escribiendo el dato de forma explícita ("NO. El hotel no acepta mascotas de ningún tipo (ni perros ni gatos)."): después de eso respondió bien 3 de 3 veces.
   - Ante un dato que no existe, a veces responde que "no hay" en lugar de decir que no tiene la información.
   - Con un modelo más grande (o uno en la nube) estos casos mejoran sin cambiar el workflow.
 - **La regex es permisiva a propósito.** El validador final del email es HubSpot; por eso existe la rama de error.
