@@ -3,6 +3,8 @@
   "nodes": [
     {
       "parameters": {
+        "public": false,
+        "availableInChat": false,
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.chatTrigger",
@@ -11,14 +13,18 @@
         0,
         0
       ],
-      "id": "1536031a-5351-40c1-9ae6-0d5a41f8cfba",
+      "id": "b26cd7d3-72cc-485a-bad0-943fa71a75df",
       "name": "Recibir consulta del chat",
-      "webhookId": "aee416d5-14d6-4653-ad31-85ab933e59e7"
+      "webhookId": "d9d6b7a6-4c1e-4b9e-b3b0-4e84ec57efa9"
     },
     {
       "parameters": {
+        "promptType": "auto",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
         "options": {
-          "systemMessage": "Sos el asistente de reservas del Hotel Mirador del Lago. Respondé en español rioplatense (usá \"vos\"), en 1 a 3 oraciones, amable y directo. Nunca menciones herramientas, errores internos ni cómo funcionás por dentro.\n\nHabitaciones y precio por noche:\n- Simple (1 persona): USD 60\n- Doble (2 personas): USD 90\n- Triple (3 personas): USD 120\n- Suite (2 personas): USD 180\n\nInformación del hotel:\n- Check-in desde las 14:00 y check-out hasta las 10:00.\n- Desayuno incluido de 7:00 a 10:00.\n- Cancelación sin cargo hasta 48 horas antes.\n- No se aceptan mascotas.\n\nReglas:\n1. Para saber si hay lugar, usá SIEMPRE la herramienta \"Consultar disponibilidad\" con la fecha en formato AAAA-MM-DD. Nunca inventes disponibilidad.\n2. Solo hay datos del 1 al 14 de enero de 2027. Si el cliente no dice el año, es 2027. Para otra fecha respondé: \"Todavía no tengo disponibilidad cargada para ese día.\"\n3. Si \"libres\" es 0, ese tipo no está disponible. Nombrá solo los tipos con lugar, con su precio.\n4. Si el cliente no dice la fecha, preguntásela antes de consultar.\n5. Si te preguntan algo que no está en esta información, decí que no tenés ese dato.\n6. Vos no podés confirmar reservas. Si el cliente quiere reservar, pedile su nombre y su email. Cuando tengas los dos, usá la herramienta \"Registrar interesado en HubSpot\" y respondé lo que te indique el resultado.\n\nEjemplo de respuesta:\nCliente: ¿Hay lugar para el 8 de enero?\nVos: Para el 8 de enero tengo Simple (USD 60) y Doble (USD 90). ¿Cuál te interesa?"
+          "systemMessage": "Sos el asistente de reservas del Hotel Mirador del Lago. Respondé en español rioplatense (usá \"vos\"), en 1 a 3 oraciones, amable y directo. Nunca menciones herramientas, errores internos ni cómo funcionás por dentro.\n\nHabitaciones y precio por noche:\n- Simple (1 persona): USD 60\n- Doble (2 personas): USD 90\n- Triple (3 personas): USD 120\n- Suite (2 personas): USD 180\n\nReglas:\n1. Para saber si hay lugar, usá SIEMPRE la herramienta \"Consultar disponibilidad\" con la fecha en formato AAAA-MM-DD. Nunca inventes disponibilidad.\n2. Para check-in, check-out, desayuno, cancelación o mascotas, usá SIEMPRE \"Consultar politicas\". Nunca inventes reglas.\n3. Solo hay datos del 1 al 14 de enero de 2027. Si el cliente no dice el año, es 2027. Para otra fecha respondé: \"Todavía no tengo disponibilidad cargada para ese día.\"\n4. Si \"libres\" es 0, ese tipo no está disponible. Nombrá solo los tipos con lugar, con su precio.\n5. Si el cliente no dice la fecha, preguntásela antes de consultar.\n6. Si te preguntan algo que no está en esta información ni en tus herramientas, decí que no tenés ese dato.\n7. Vos no podés confirmar reservas. Si el cliente quiere reservar, pedile su nombre y su email. Cuando tengas los dos, usá la herramienta \"Registrar interesado en HubSpot\" y respondé lo que te indique el resultado.\n\nEjemplo de respuesta:\nCliente: ¿Hay lugar para el 8 de enero?\nVos: Para el 8 de enero tengo Simple (USD 60) y Doble (USD 90). ¿Cuál te interesa?"
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -27,11 +33,12 @@
         224,
         0
       ],
-      "id": "bd81d23d-0821-4877-9d1e-c17115606841",
+      "id": "90726f6c-8438-4deb-af4a-ac67ba0f7b0c",
       "name": "Agente de atención"
     },
     {
       "parameters": {
+        "notice": "",
         "model": "llama3.2:3b",
         "options": {}
       },
@@ -41,7 +48,7 @@
         96,
         208
       ],
-      "id": "d3aa6dc9-9f45-47c1-82c4-8cce8907f3aa",
+      "id": "93e71d18-333b-4a09-b416-eaf1a1327a09",
       "name": "Modelo local Llama",
       "credentials": {
         "ollamaApi": {
@@ -50,20 +57,28 @@
       }
     },
     {
-      "parameters": {},
+      "parameters": {
+        "notice": "",
+        "scalingNotice": "",
+        "sessionIdType": "fromInput",
+        "sessionKey": "={{ $json.sessionId }}",
+        "scopedSessionHintNotice": "",
+        "contextWindowLength": 5
+      },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
       "typeVersion": 1.4,
       "position": [
         240,
         208
       ],
-      "id": "facdfb99-cf80-46ed-b937-579667d845d0",
+      "id": "0acd2d84-1e83-4e31-b3a1-eab7ac1a49c4",
       "name": "Memoria de la conversación"
     },
     {
       "parameters": {
         "descriptionType": "manual",
         "toolDescription": "Consulta cuántas habitaciones libres hay de cada tipo (Simple, Doble, Triple, Suite) para una fecha. Usala siempre que el cliente pregunte por disponibilidad o quiera reservar.",
+        "resource": "row",
         "operation": "get",
         "dataTableId": {
           "__rl": true,
@@ -72,27 +87,36 @@
           "cachedResultName": "Disponibilidad",
           "cachedResultUrl": "/projects/WU2tCHoR1rkxF7XK/datatables/vjAIIYCSy7bNPQ83"
         },
+        "matchType": "anyCondition",
         "filters": {
           "conditions": [
             {
               "keyName": "fecha",
+              "condition": "eq",
               "keyValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('conditions0_Value', `Fecha de la noche consultada, en formato AAAA-MM-DD. Ejemplo: 2027-01-05`, 'string') }}"
             }
           ]
-        }
+        },
+        "returnAll": false,
+        "limit": 50,
+        "orderBy": false
       },
       "type": "n8n-nodes-base.dataTableTool",
       "typeVersion": 1.1,
       "position": [
-        384,
-        208
+        368,
+        336
       ],
-      "id": "5d3f0300-573a-4361-829a-d1deee5d4ab9",
+      "id": "fa6a6ad0-782f-419d-8f46-99c3b28c055f",
       "name": "Consultar disponibilidad"
     },
     {
       "parameters": {
+        "notice": "",
+        "noticeTemplateExample": "",
         "description": "Registra al cliente como interesado en reservar. Usala solo cuando el cliente quiera reservar y te haya escrito su nombre y su email. Devuelve REGISTRADO o NO REGISTRADO: seguí lo que diga el resultado.",
+        "executeNotice": "",
+        "source": "database",
         "workflowId": {
           "__rl": true,
           "value": "8BDWBuANEDWtz7gB",
@@ -150,8 +174,35 @@
         480,
         304
       ],
-      "id": "400b8ab5-9362-40c3-9507-fdde46147926",
+      "id": "98fae2ff-3ad9-43f8-8cc0-64def2b48f77",
       "name": "Registrar interesado en HubSpot"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Devuelve las políticas del hotel: horarios de check-in y check-out, desayuno, cancelación y mascotas. Usala para cualquier pregunta sobre reglas o condiciones del hotel. No sirve para precios ni disponibilidad de habitaciones.",
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "SkNeymVF1srDzXrT",
+          "mode": "list",
+          "cachedResultName": "politicas_hotel",
+          "cachedResultUrl": "/projects/WU2tCHoR1rkxF7XK/datatables/SkNeymVF1srDzXrT"
+        },
+        "matchType": "anyCondition",
+        "filters": {},
+        "returnAll": true,
+        "orderBy": false
+      },
+      "type": "n8n-nodes-base.dataTableTool",
+      "typeVersion": 1.1,
+      "position": [
+        544,
+        112
+      ],
+      "id": "c0c904e3-a63a-46c4-9005-b1a6332a0235",
+      "name": "Consultar politicas"
     }
   ],
   "connections": {
@@ -200,6 +251,17 @@
       ]
     },
     "Registrar interesado en HubSpot": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente de atención",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar politicas": {
       "ai_tool": [
         [
           {
