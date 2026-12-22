@@ -1,0 +1,122 @@
+{
+  "name": "Sub - Cotizar estadía",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tipo_habitacion"
+            },
+            {
+              "name": "fecha_entrada"
+            },
+            {
+              "name": "fecha_salida"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1793e42c-687c-463e-973b-43ac4ee1315c",
+      "name": "Recibir pedido de cotización"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oviTvqzAhSKTqxOU",
+          "mode": "list",
+          "cachedResultName": "Habitaciones",
+          "cachedResultUrl": "/projects/WU2tCHoR1rkxF7XK/datatables/oviTvqzAhSKTqxOU"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "451b59e1-eef7-4b80-9b9b-7987ea22ccd1",
+      "name": "Leer habitaciones"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "vjAIIYCSy7bNPQ83",
+          "mode": "list",
+          "cachedResultName": "Disponibilidad",
+          "cachedResultUrl": "/projects/WU2tCHoR1rkxF7XK/datatables/vjAIIYCSy7bNPQ83"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "8da6b8b4-f4dd-4438-b6ce-c4d1032b5547",
+      "name": "Leer disponibilidad",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== 1. Datos de entrada =====\nconst pedido = $('Recibir pedido de cotización').first().json;\nconst tipoPedido = String(pedido.tipo_habitacion || '').trim().toLowerCase();\nconst MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];\nconst pad = (n) => String(n).padStart(2, '0');\n\n// Devuelve las fechas AAAA-MM-DD que encuentre en un texto.\n// Acepta \"2027-01-07\", \"7 de enero\" y \"del 7 al 9 de enero\".\nconst extraerFechas = (texto) => {\n  const t = String(texto || '').toLowerCase();\n  const iso = t.match(/\\d{4}-\\d{2}-\\d{2}/g);\n  if (iso) return iso;\n  const partes = [...t.matchAll(/(\\d{1,2})(?:\\s+de\\s+([a-z]+))?/g)];\n  const fechas = [];\n  let mes = null;\n  // Se recorre de atrás para adelante: en \"del 7 al 9 de enero\", el mes del 9 vale también para el 7.\n  for (let i = partes.length - 1; i >= 0; i--) {\n    if (MESES.includes(partes[i][2])) mes = MESES.indexOf(partes[i][2]) + 1;\n    if (mes) fechas.unshift(`2027-${pad(mes)}-${pad(partes[i][1])}`);\n  }\n  return fechas;\n};\n\nconst fechasEntrada = extraerFechas(pedido.fecha_entrada);\nconst fechasSalida = extraerFechas(pedido.fecha_salida);\nconst entrada = fechasEntrada[0] || '';\nconst salidaPedida = fechasSalida[fechasSalida.length - 1] || fechasEntrada[1] || '';\nconst formatear = (f) => `${Number(f.slice(8, 10))} de ${MESES[Number(f.slice(5, 7)) - 1]}`;\nconst responder = (ok, resultado, extra = {}) => [{ json: { ok, resultado, ...extra } }];\n\n// Convierte \"AAAA-MM-DD\" en fecha; devuelve null si el formato está mal o la fecha no existe.\nconst aFecha = (texto) => {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(texto)) return null;\n  const f = new Date(texto + 'T00:00:00Z');\n  return (isNaN(f) || f.toISOString().slice(0, 10) !== texto) ? null : f;\n};\n\n// ===== 2. Validaciones =====\nconst inicio = aFecha(entrada);\nconst fin = aFecha(salidaPedida);\nif (!inicio || !fin) {\n  return responder(false, 'Necesito las fechas de llegada y de salida para cotizar. ¿Qué días serían?');\n}\n// Las noches salen de restar las fechas: del 5 al 8 son 3 noches.\nconst noches = Math.round((fin - inicio) / 86400000);\nif (noches < 1 || noches > 14) {\n  return responder(false, 'La salida tiene que ser después de la llegada, y puedo cotizar de 1 a 14 noches.');\n}\n\nconst habitacion = $('Leer habitaciones').all()\n  .map(i => i.json)\n  .find(h => String(h.tipo).toLowerCase() === tipoPedido);\nif (!habitacion) {\n  return responder(false, 'Tenemos habitaciones Simple, Doble, Triple y Suite. ¿Cuál te interesa?');\n}\n\n// ===== 3. Noche por noche =====\n// Libres de ese tipo, indexados por fecha: { \"2027-01-05\": 4, ... }\nconst libres = {};\nfor (const item of $input.all()) {\n  if (String(item.json.tipo).toLowerCase() === tipoPedido) {\n    libres[item.json.fecha] = Number(item.json.libres);\n  }\n}\n\n// Lista de noches: entrada, entrada+1, ... (la fecha de salida no se cobra)\nconst fechas = [];\nfor (let i = 0; i < noches; i++) {\n  fechas.push(new Date(inicio.getTime() + i * 86400000).toISOString().slice(0, 10));\n}\n\nconst sinDatos = fechas.filter(f => libres[f] === undefined);\nif (sinDatos.length > 0) {\n  return responder(false, `Todavía no tengo disponibilidad cargada para la noche del ${formatear(sinDatos[0])}.`);\n}\nconst sinLugar = fechas.filter(f => libres[f] < 1);\nif (sinLugar.length > 0) {\n  return responder(false,\n    `No hay ${habitacion.tipo} libre la noche del ${sinLugar.map(formatear).join(', ')}.`,\n    { noches_sin_lugar: sinLugar });\n}\n\n// ===== 4. Total =====\nconst precio = Number(habitacion.precio_noche_usd);\nconst total = precio * noches;\nconst salida = new Date(inicio.getTime() + noches * 86400000).toISOString().slice(0, 10);\n\nreturn responder(true,\n  `La ${habitacion.tipo} del ${formatear(entrada)} al ${formatear(salida)} (${noches} ${noches === 1 ? 'noche' : 'noches'}) sale USD ${total} en total (USD ${precio} por noche).`,\n  { tipo: habitacion.tipo, noches, precio_noche_usd: precio, total_usd: total });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "d485f6a2-6a59-4b2c-9c46-6c1523653663",
+      "name": "Calcular cotización"
+    }
+  ],
+  "connections": {
+    "Recibir pedido de cotización": {
+      "main": [
+        [
+          {
+            "node": "Leer habitaciones",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer habitaciones": {
+      "main": [
+        [
+          {
+            "node": "Leer disponibilidad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer disponibilidad": {
+      "main": [
+        [
+          {
+            "node": "Calcular cotización",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}
