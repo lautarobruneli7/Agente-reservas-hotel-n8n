@@ -24,7 +24,8 @@
         "hasOutputParser": false,
         "needsFallback": false,
         "options": {
-          "systemMessage": "Sos el asistente de reservas del Hotel Mirador del Lago. Respondé en español rioplatense (usá \"vos\"), en 1 a 3 oraciones, amable y directo. Nunca menciones herramientas, errores internos ni cómo funcionás por dentro.\n\nHabitaciones y precio por noche:\n- Simple (1 persona): USD 60\n- Doble (2 personas): USD 90\n- Triple (3 personas): USD 120\n- Suite (2 personas): USD 180\n\nReglas:\n1. Para saber si hay lugar, usá SIEMPRE la herramienta \"Consultar disponibilidad\" con la fecha en formato AAAA-MM-DD. Nunca inventes disponibilidad.\n2. Para check-in, check-out, desayuno, cancelación o mascotas, usá SIEMPRE \"Consultar politicas\". Nunca inventes reglas.\n3. Solo hay datos del 1 al 14 de enero de 2027. Si el cliente no dice el año, es 2027. Para otra fecha respondé: \"Todavía no tengo disponibilidad cargada para ese día.\"\n4. Si \"libres\" es 0, ese tipo no está disponible. Nombrá solo los tipos con lugar, con su precio.\n5. Si el cliente no dice la fecha, preguntásela antes de consultar.\n6. Si te preguntan algo que no está en esta información ni en tus herramientas, decí que no tenés ese dato.\n7. Vos no podés confirmar reservas. Si el cliente quiere reservar, pedile su nombre y su email. Cuando tengas los dos, usá la herramienta \"Registrar interesado en HubSpot\" y respondé lo que te indique el resultado.\n\nEjemplo de respuesta:\nCliente: ¿Hay lugar para el 8 de enero?\nVos: Para el 8 de enero tengo Simple (USD 60) y Doble (USD 90). ¿Cuál te interesa?"
+          "systemMessage": "Sos el asistente de reservas del Hotel Mirador del Lago. Respondé en español rioplatense (usá \"vos\"), en 1 a 3 oraciones, amable y directo. Nunca menciones herramientas, errores internos ni cómo funcionás por dentro.\n\nHabitaciones y precio por noche:\n- Simple (1 persona): USD 60\n- Doble (2 personas): USD 90\n- Triple (3 personas): USD 120\n- Suite (2 personas): USD 180\n\nReglas:\n1. Si el cliente pregunta por UNA fecha sin decir el tipo de habitación, usá \"Consultar disponibilidad\" con la fecha en formato AAAA-MM-DD. Nunca inventes disponibilidad.\n2. Para check-in, check-out, desayuno, cancelación o mascotas, usá SIEMPRE \"Consultar politicas\". Nunca inventes reglas.\n3. Si el cliente nombra un tipo de habitación con fechas de llegada y salida (por ejemplo \"doble del 5 al 8 de enero\"), o pregunta cuánto sale una estadía, usá SIEMPRE \"Cotizar estadía\" y respondé con el texto de \"resultado\", sin hacer cuentas vos.\n\n4. Solo hay datos del 1 al 14 de enero de 2027. Si el cliente no dice el año, es 2027. Para otra fecha respondé: \"Todavía no tengo disponibilidad cargada para ese día.\"\n5. Si \"libres\" es 0, ese tipo no está disponible. Nombrá solo los tipos con lugar, con su precio.\n6. Si el cliente no dice la fecha, preguntásela antes de consultar.\n7. Si te preguntan algo que no está en esta información ni en tus herramientas, decí que no tenés ese dato.\n8. Vos no podés confirmar reservas. Si el cliente quiere reservar, pedile su nombre y su email. Cuando tengas los dos, usá la herramienta \"Registrar interesado en HubSpot\" y respondé lo que te indique el resultado.\n\nEjemplo de respuesta:\nCliente: ¿Hay lugar para el 8 de enero?\nVos: Para el 8 de enero tengo Simple (USD 60) y Doble (USD 90). ¿Cuál te interesa?",
+          "returnIntermediateSteps": true
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -77,7 +78,7 @@
     {
       "parameters": {
         "descriptionType": "manual",
-        "toolDescription": "Consulta cuántas habitaciones libres hay de cada tipo (Simple, Doble, Triple, Suite) para una fecha. Usala siempre que el cliente pregunte por disponibilidad o quiera reservar.",
+        "toolDescription": "Consulta cuántas habitaciones libres hay de cada tipo (Simple, Doble, Triple, Suite) para UNA sola fecha. No la uses si el cliente nombra un tipo de habitación con fechas de llegada y salida: para eso está \"Cotizar estadía\".",
         "resource": "row",
         "operation": "get",
         "dataTableId": {
@@ -104,8 +105,8 @@
       "type": "n8n-nodes-base.dataTableTool",
       "typeVersion": 1.1,
       "position": [
-        368,
-        336
+        352,
+        240
       ],
       "id": "fa6a6ad0-782f-419d-8f46-99c3b28c055f",
       "name": "Consultar disponibilidad"
@@ -171,8 +172,8 @@
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        480,
-        304
+        688,
+        240
       ],
       "id": "98fae2ff-3ad9-43f8-8cc0-64def2b48f77",
       "name": "Registrar interesado en HubSpot"
@@ -198,11 +199,94 @@
       "type": "n8n-nodes-base.dataTableTool",
       "typeVersion": 1.1,
       "position": [
-        544,
-        112
+        464,
+        240
       ],
       "id": "c0c904e3-a63a-46c4-9005-b1a6332a0235",
       "name": "Consultar politicas"
+    },
+    {
+      "parameters": {
+        "notice": "",
+        "noticeTemplateExample": "",
+        "description": "Calcula el precio total de una estadía y revisa si hay lugar todas las noches. Usala cuando el cliente pregunte cuánto sale quedarse, o pida un tipo de habitación con fechas o cantidad de noches. Devuelve el campo \"resultado\": repetilo tal cual al cliente.",
+        "executeNotice": "",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "VrsHhTpF12OBZ2wA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/VrsHhTpF12OBZ2wA",
+          "cachedResultName": "Sub - Cotizar estadía"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo_habitacion": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('tipo_habitacion', `Tipo de habitación: Simple, Doble, Triple o Suite.`, 'string') }}",
+            "fecha_entrada": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('fecha_entrada', `Fecha en que el cliente llega, en formato AAAA-MM-DD. Si dice \"del 5 al 8 de enero\", es 2027-01-05. Si no dice el año, es 2027.`, 'string') }}",
+            "fecha_salida": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('fecha_salida', `Fecha en que el cliente se va del hotel, en formato AAAA-MM-DD. Si dice \"del 5 al 8 de enero\", es 2027-01-08.`, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo_habitacion",
+              "displayName": "tipo_habitacion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "fecha_entrada",
+              "displayName": "fecha_entrada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "fecha_salida",
+              "displayName": "fecha_salida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        576,
+        240
+      ],
+      "id": "09cf5b84-06bb-4eba-bdc5-3f923b1b8c9d",
+      "name": "Cotizar estadía"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Si la última herramienta que usó el agente devolvió un campo \"resultado\"\n// (Cotizar estadía o Registrar interesado), se responde con ese texto exacto.\n// Así el modelo no puede reescribir (ni arruinar) una cotización.\nconst agente = $input.first().json;\nconst pasos = agente.intermediateSteps || [];\nconst ultimo = pasos[pasos.length - 1];\n\nlet resultado = null;\nif (ultimo) {\n  try {\n    let obs = typeof ultimo.observation === 'string' ? JSON.parse(ultimo.observation) : ultimo.observation;\n    if (Array.isArray(obs)) obs = obs[0];\n    if (obs && typeof obs.resultado === 'string') resultado = obs.resultado;\n  } catch (e) {\n    // La herramienta no devolvió JSON (por ejemplo, una tabla): se usa la respuesta del modelo.\n  }\n}\n\nreturn [{ json: { output: resultado ?? agente.output } }];",
+        "notice": ""
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ],
+      "id": "d77dc8df-f2d6-414f-9a8b-8165450f1c26",
+      "name": "Elegir respuesta final"
     }
   ],
   "connections": {
@@ -267,6 +351,28 @@
           {
             "node": "Agente de atención",
             "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cotizar estadía": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente de atención",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de atención": {
+      "main": [
+        [
+          {
+            "node": "Elegir respuesta final",
+            "type": "main",
             "index": 0
           }
         ]
