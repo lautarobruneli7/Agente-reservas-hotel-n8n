@@ -1,6 +1,6 @@
 # Agente de reservas para un hotel con n8n y un modelo local
 
-Asistente conversacional que atiende consultas de un hotel ficticio, el **Hotel Mirador del Lago**. Consulta la disponibilidad real y las políticas del hotel en tablas de datos, y registra a los clientes interesados en HubSpot, después de validar su email. Todo corre en la propia PC: n8n en Docker y el modelo de lenguaje en Ollama, sin servicios de IA pagos.
+Asistente conversacional que atiende consultas de un hotel ficticio, el **Hotel Mirador del Lago**. Consulta la disponibilidad real y las políticas del hotel en tablas de datos, cotiza estadías completas con un cálculo hecho en código, y registra a los clientes interesados en HubSpot, después de validar su email. Todo corre en la propia PC: n8n en Docker y el modelo de lenguaje en Ollama, sin servicios de IA pagos.
 
 > Proyecto de portfolio. Los datos del hotel son inventados. Esta es la **Etapa 1** (agente con herramientas); la Etapa 2 agrega robustez de nivel producción (ver [Mejoras futuras](#mejoras-futuras)).
 
@@ -48,10 +48,11 @@ Un hotel chico recibe todo el día las mismas preguntas: si hay lugar tal fecha,
 
 ## Arquitectura
 
-El sistema se divide en **dos workflows**:
+El sistema se divide en **tres workflows**:
 
 1. **Agente de consultas - Etapa 1**: recibe el mensaje, mantiene la conversación y decide qué hacer.
 2. **Sub - Registrar interesado validado**: valida el email y crea o actualiza el contacto en HubSpot. Está separado para que la validación no dependa del modelo: el modelo puede equivocarse, el código no.
+3. **Sub - Cotizar estadía**: revisa la disponibilidad noche por noche y calcula el total de una estadía en un nodo de código. El modelo solo le pasa el tipo de habitación y las fechas.
 
 ```mermaid
 flowchart LR
@@ -61,8 +62,15 @@ flowchart LR
     MEM[Memoria de la conversación<br/>últimos 5 intercambios] -.memoria.-> AG
     AG -.herramienta.-> DT[Consultar disponibilidad<br/>Data Table: Disponibilidad]
     AG -.herramienta.-> POL[Consultar politicas<br/>Data Table: politicas_hotel]
+    AG -.herramienta.-> COT[Cotizar estadía<br/>llama al sub-workflow]
     AG -.herramienta.-> SUB[Registrar interesado en HubSpot<br/>llama al sub-workflow]
-    AG -->|respuesta| U
+    AG --> FIN[Elegir respuesta final]
+    FIN -->|respuesta| U
+
+    subgraph Sub-workflow: Cotizar estadía
+        PC[Recibir pedido de cotización] --> LH[Leer habitaciones] --> LD[Leer disponibilidad] --> CC[Calcular cotización<br/>Code]
+    end
+    COT --> PC
 
     subgraph Sub-workflow: Registrar interesado validado
         IN[Recibir datos del agente] --> VAL{Validar email}
@@ -78,6 +86,9 @@ flowchart LR
 
 - **Validación fuera del modelo.** En las primeras pruebas el modelo llamaba a HubSpot con campos vacíos o con textos como "(inicialmente no proporcionado)". En vez de pelear con el prompt, se movió la validación a un sub-workflow con reglas fijas.
 - **El email tiene que aparecer en el mensaje del cliente.** Además de chequear el formato, el sub-workflow verifica que el email esté escrito en el mensaje original. Así el modelo no puede inventar un email que el cliente nunca dio. El mensaje original se pasa con una expresión fija, no con un valor que decida el modelo.
+- **El modelo no hace cuentas.** Para cotizar, el modelo solo extrae el tipo de habitación y las fechas de llegada y salida. Las noches, la disponibilidad de cada noche y el total se calculan en el nodo *Calcular cotización*. Primero se le pedía al modelo la cantidad de noches, pero contaba mal (del 7 al 9 decía 3) y a veces la mandaba como texto; pedir la fecha de salida lo resolvió.
+- **Fechas tolerantes.** El modelo no siempre convierte "del 7 al 9 de enero" a `AAAA-MM-DD`; a veces copia la frase tal cual. El código entiende los dos formatos, así que la cotización no depende de que el modelo formatee bien.
+- **La respuesta final no pasa por el modelo.** Con la cotización correcta en la mano, el modelo de 3B a veces respondía otra cosa (el nombre de una herramienta, o "hay lugar" cuando el resultado decía que no). Por eso el agente devuelve sus pasos intermedios y el nodo *Elegir respuesta final* responde con el texto exacto de la herramienta cuando esta devuelve un campo `resultado`.
 - **Respuestas listas para repetir.** El sub-workflow no devuelve solo "REGISTRADO" sino la frase exacta para el cliente. Un modelo de 3B copia mucho mejor de lo que redacta.
 - **Upsert en lugar de crear.** HubSpot usa el email como clave: si el cliente ya existe, se actualiza y no se duplica.
 - **Políticas fuera del prompt.** Check-in, desayuno, cancelación y mascotas viven en la tabla `politicas_hotel` y el agente las lee con una herramienta de solo lectura. Para cambiar una regla se edita la tabla, sin tocar el workflow. La herramienta no tiene filtros: devuelve las pocas filas que hay y el modelo elige la que corresponde, así no falla si el cliente dice "perro" en lugar de "mascotas".
@@ -95,6 +106,8 @@ flowchart LR
 | **Memoria de la conversación** | Simple Memory | `sessionId` | Los últimos 5 intercambios | Permite que el cliente diga "sí, esa" o "mi email es…" sin repetir todo |
 | **Consultar disponibilidad** | Data Table Tool (Get) | `fecha` en `AAAA-MM-DD`, completada por el modelo | Una fila por tipo de habitación con `libres` | Da disponibilidad real |
 | **Consultar politicas** | Data Table Tool (Get, Return All) | Nada: no tiene filtros | Las filas de `politicas_hotel` (`tema`, `detalle`, `palabras_clave`) | Da las reglas del hotel sin tenerlas escritas en el prompt |
+| **Cotizar estadía** | Call n8n Workflow Tool | `tipo_habitacion`, `fecha_entrada` y `fecha_salida`, completados por el modelo | El campo `resultado` con la cotización o el motivo por el que no se puede | Cotiza sin que el modelo haga cuentas |
+| **Elegir respuesta final** | Code | La respuesta del agente y sus pasos intermedios | `output`: el `resultado` de la última herramienta si lo hay; si no, la respuesta del modelo | Evita que el modelo reescriba una cotización |
 | **Registrar interesado en HubSpot** | Call n8n Workflow Tool | `email` y `nombre` (del modelo) + `mensaje_cliente` (fijo) | El campo `resultado` con la frase para el cliente | Delega el registro en el sub-workflow |
 
 El **mensaje de sistema** define el tono (español rioplatense, 1 a 3 oraciones), los precios y siete reglas, por ejemplo: "nunca inventes disponibilidad", "solo hay datos del 1 al 14 de enero de 2027" y "vos no podés confirmar reservas".
@@ -111,6 +124,24 @@ El **mensaje de sistema** define el tono (español rioplatense, 1 a 3 oraciones)
 | **Respuesta registrado** | `"¡Listo! Ya te anoté. Recepción te va a escribir por email para confirmar la reserva."` |
 | **Respuesta no registrado** | `"Para anotarte necesito tu nombre y tu email. ¿Me los escribís?"` |
 | **Respuesta error al guardar** | `"No pude registrar tus datos. Revisá que tu email esté bien escrito y mandamelo de nuevo…"` |
+
+### Sub-workflow: `Sub - Cotizar estadía`
+
+| Nodo | Qué hace |
+|---|---|
+| **Recibir pedido de cotización** | Recibe `tipo_habitacion`, `fecha_entrada` y `fecha_salida` (texto) |
+| **Leer habitaciones** | Lee la tabla `Habitaciones` completa para obtener el precio |
+| **Leer disponibilidad** | Lee la tabla `Disponibilidad` completa. Tiene activado *Execute Once*: sin eso se ejecutaría una vez por cada habitación leída antes |
+| **Calcular cotización** | Valida los datos (fechas inexistentes, salida antes de la llegada, más de 14 noches, tipo desconocido), revisa cada noche y calcula el total. Devuelve `ok` y `resultado` |
+
+Ejemplos de `resultado`:
+
+| Entrada | `resultado` |
+|---|---|
+| Doble, 2027-01-05 → 2027-01-08 | "La Doble del 5 de enero al 8 de enero (3 noches) sale USD 270 en total (USD 90 por noche)." |
+| Suite, 2027-01-07 → 2027-01-09 | "No hay Suite libre la noche del 8 de enero." |
+| Simple, 2027-01-13 → 2027-01-16 | "Todavía no tengo disponibilidad cargada para la noche del 15 de enero." |
+| Presidencial | "Tenemos habitaciones Simple, Doble, Triple y Suite. ¿Cuál te interesa?" |
 
 ## Ejemplos de entrada y salida
 
@@ -191,7 +222,7 @@ En n8n: **Overview → Data tables → Create → Import CSV**.
 
 | Tabla | Archivo | Atención |
 |---|---|---|
-| `Habitaciones` | `data/habitaciones.csv` | Referencia; los precios también están en el mensaje de sistema |
+| `Habitaciones` | `data/habitaciones.csv` | La usa *Cotizar estadía* para el precio por noche |
 | `Disponibilidad` | `data/disponibilidad.csv` | Al importar, poné la columna `fecha` como **String**, no Datetime |
 | `politicas_hotel` | `data/politicas.csv` | Las tres columnas son texto |
 
@@ -205,8 +236,9 @@ Las credenciales viven en n8n, no en los workflows; los JSON de este repo no con
 ### 5. Importar los workflows
 
 1. Importá primero `workflows/sub-registrar-interesado-validado.json` (**Workflows → Import from file**). Elegí tu credencial de HubSpot en el nodo **Crear contacto en HubSpot** y **publicá** el workflow: un sub-workflow sin publicar no se puede llamar.
-2. Importá `workflows/agente-consultas-etapa-1.json`. Asigná la credencial de Ollama y, en **Consultar disponibilidad**, elegí la tabla `Disponibilidad`, y en **Consultar politicas**, la tabla `politicas_hotel`. En **Registrar interesado en HubSpot**, elegí el sub-workflow del paso anterior.
-3. Abrí el chat del workflow (**Open chat**) y escribí una consulta.
+2. Importá `workflows/sub-cotizar-estadia.json`, elegí las tablas `Habitaciones` y `Disponibilidad` en sus dos nodos de lectura y **publicalo**.
+3. Importá `workflows/agente-consultas-etapa-1.json`. Asigná la credencial de Ollama y, en **Consultar disponibilidad**, elegí la tabla `Disponibilidad`, y en **Consultar politicas**, la tabla `politicas_hotel`. En **Registrar interesado en HubSpot** y en **Cotizar estadía**, elegí los sub-workflows de los pasos anteriores.
+4. Abrí el chat del workflow (**Open chat**) y escribí una consulta.
 
 ## Pruebas realizadas
 
@@ -220,6 +252,10 @@ Las credenciales viven en n8n, no en los workflows; los JSON de este repo no con
 | Email que pasa la regex pero HubSpot rechaza (`...@example..com`) | Rama *Error*, sin cortar el flujo | ✅ |
 | Email correcto | Contacto creado como *lead* | ✅ |
 | Mismo email dos veces | `isNew: false`, mismo ID, sin duplicado | ✅ |
+| "doble del 5 al 8 de enero" | Usa *Cotizar estadía* y responde USD 270 | ✅ (con *Elegir respuesta final*; sin ese nodo, el modelo respondía "Consultar políticas") |
+| "Quiero una Doble del 5 al 8 de enero, ¿cuánto sale?" | USD 270 | ✅ |
+| "¿Cuánto sale la Suite del 7 al 9 de enero?" | Dice que no hay lugar la noche del 8 | ✅ 2 de 3: una vez el modelo escribió la llamada a la herramienta como texto en lugar de ejecutarla |
+| Sub-workflow solo: 7 casos (normal, minúsculas, noche sin lugar, fuera de rango, 31 de febrero, tipo inválido, 0 noches) | Frase correcta en cada caso | ✅ 7 de 7 |
 | ¿A qué hora es el check-in? | Usa *Consultar politicas* y responde 14:00 | ✅ |
 | ¿Hasta qué hora es el desayuno? | Usa *Consultar politicas* y responde 10:00 | ✅ |
 | ¿Hay lugar para el 8 de enero? | Usa *Consultar disponibilidad*, no la de políticas | ✅ |
@@ -251,7 +287,9 @@ La herramienta elegida se sacó de los logs de cada ejecución, no de la respues
 - **Un modelo de 3B tiene límites:**
   - A veces registra a un cliente sin consultar antes la disponibilidad de la fecha que pidió.
   - Si el email está mal, puede volver a pedir el nombre aunque ya lo tenga.
-  - No detecta fechas imposibles como "31 de febrero"; las trata como fechas sin datos.
+  - En el chat no detecta fechas imposibles como "31 de febrero"; las trata como fechas sin datos. La cotización sí las rechaza.
+  - Con cuatro herramientas y un prompt más largo, a veces responde con el nombre de una herramienta ("Consultar políticas") o escribe la llamada a una herramienta como texto en vez de ejecutarla. *Elegir respuesta final* cubre las cotizaciones, pero no las respuestas que el modelo redacta solo: en la última prueba, "¿Aceptan perros?" volvió a fallar por este motivo. Es el principal argumento para probar un modelo más grande (ejercicio de comparación de modelos).
+- **El año está fijo en 2027** cuando el cliente escribe la fecha en palabras, porque es el único año con datos cargados.
   - Puede invertir el sentido de un dato negativo corto. Con "No se aceptan mascotas." en la tabla, respondió que sí se aceptan. Se resolvió escribiendo el dato de forma explícita ("NO. El hotel no acepta mascotas de ningún tipo (ni perros ni gatos)."): después de eso respondió bien 3 de 3 veces.
   - Ante un dato que no existe, a veces responde que "no hay" en lugar de decir que no tiene la información.
   - Elige bien la herramienta pero a veces lee mal lo que devuelve: con solo la Suite libre, respondió que también había Simple (ver [Experimento](#experimento-cuánto-importa-la-descripción-de-una-herramienta)).
@@ -289,7 +327,8 @@ agente-reservas-hotel-n8n/
 │   └── politicas.csv           # check-in, desayuno, cancelación y mascotas
 ├── workflows/
 │   ├── agente-consultas-etapa-1.json
-│   └── sub-registrar-interesado-validado.json
+│   ├── sub-registrar-interesado-validado.json
+│   └── sub-cotizar-estadia.json
 └── docs/
     └── img/                    # capturas del workflow y del chat
 ```
