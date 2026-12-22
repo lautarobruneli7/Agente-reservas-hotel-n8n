@@ -18,6 +18,7 @@ Asistente conversacional que atiende consultas de un hotel ficticio, el **Hotel 
 - [Ejemplos de entrada y salida](#ejemplos-de-entrada-y-salida)
 - [Instalación y configuración](#instalación-y-configuración)
 - [Pruebas realizadas](#pruebas-realizadas)
+- [Experimento: ¿cuánto importa la descripción de una herramienta?](#experimento-cuánto-importa-la-descripción-de-una-herramienta)
 - [Limitaciones conocidas](#limitaciones-conocidas)
 - [Mejoras futuras](#mejoras-futuras)
 - [Estructura del repositorio](#estructura-del-repositorio)
@@ -225,6 +226,25 @@ Las credenciales viven en n8n, no en los workflows; los JSON de este repo no con
 | ¿Aceptan perros? (3 veces, sesión nueva cada vez) | Usa *Consultar politicas* y responde que no | ✅ 3 de 3 |
 | ¿Tienen pileta? (dato inexistente) | Dice que no tiene ese dato | ⚠️ Afirmó que no hay pileta |
 
+## Experimento: ¿cuánto importa la descripción de una herramienta?
+
+El modelo decide qué herramienta usar leyendo su nombre y su descripción. Para medir cuánto pesa cada uno, se corrieron dos preguntas, 3 veces cada una y con una sesión de chat nueva en cada corrida, sobre tres versiones del agente. Entre versiones solo cambia lo indicado; el modelo, el prompt y las preguntas son los mismos.
+
+- **P1:** "¿A qué hora puedo hacer el check-in?" → debe usar *Consultar politicas*
+- **P2:** "¿Hay lugar para el 9 de enero?" → debe usar *Consultar disponibilidad*
+
+| Versión | Nombres de los nodos | Descripción de las herramientas | P1: herramienta correcta | P2: herramienta correcta |
+|---|---|---|---|---|
+| A. Original | Descriptivos | Precisa | 3/3 | 3/3 |
+| B. Nombres vagos | "Consultar datos" y "Consultar datos1" | Precisa | 3/3 | 3/3 |
+| C. Descripción vaga | Descriptivos | "Consulta datos" en las dos | 3/3 | 3/3 |
+
+La herramienta elegida se sacó de los logs de cada ejecución, no de la respuesta.
+
+**Conclusión.** En este agente, el modelo eligió bien en las 18 corridas: alcanza con que el nombre **o** la descripción sean claros. Hay una razón concreta: el mensaje de sistema nombra cada herramienta y dice cuándo usarla ("Para saber si hay lugar, usá SIEMPRE la herramienta *Consultar disponibilidad*"). Esa instrucción compensa una descripción vaga. En la versión B el prompt nombraba herramientas que no existían con ese nombre, y aun así la descripción alcanzó para elegir bien. Por eso conviene tener los dos claros: si mañana se saca la regla del prompt, la descripción sigue guiando al modelo.
+
+**Lo que sí falló fue leer el resultado.** En P2 la herramienta devolvió siempre lo correcto (solo la Suite libre), pero el modelo respondió bien solo 1 de 3 veces en la versión A y 2 de 3 en la C: a veces agregó una Simple que no estaba libre o dijo que no había lugar. Elegir bien la herramienta no garantiza una buena respuesta; ese problema se ataca en el ejercicio siguiente, donde el cálculo lo hace un nodo de código.
+
 ## Limitaciones conocidas
 
 - **Velocidad.** En una PC sin placa de video, cada respuesta tarda entre 25 y 30 segundos, y la primera puede pasar del minuto mientras Ollama carga el modelo en memoria.
@@ -234,6 +254,7 @@ Las credenciales viven en n8n, no en los workflows; los JSON de este repo no con
   - No detecta fechas imposibles como "31 de febrero"; las trata como fechas sin datos.
   - Puede invertir el sentido de un dato negativo corto. Con "No se aceptan mascotas." en la tabla, respondió que sí se aceptan. Se resolvió escribiendo el dato de forma explícita ("NO. El hotel no acepta mascotas de ningún tipo (ni perros ni gatos)."): después de eso respondió bien 3 de 3 veces.
   - Ante un dato que no existe, a veces responde que "no hay" en lugar de decir que no tiene la información.
+  - Elige bien la herramienta pero a veces lee mal lo que devuelve: con solo la Suite libre, respondió que también había Simple (ver [Experimento](#experimento-cuánto-importa-la-descripción-de-una-herramienta)).
   - Con un modelo más grande (o uno en la nube) estos casos mejoran sin cambiar el workflow.
 - **La regex es permisiva a propósito.** El validador final del email es HubSpot; por eso existe la rama de error.
 - **Los reintentos se aplican a cualquier error**, incluso a los que no se resuelven solos, como un email inválido.
