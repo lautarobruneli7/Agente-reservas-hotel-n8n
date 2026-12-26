@@ -1,0 +1,6 @@
+voyageai
+supabase
+python-dotenv
+fastapi
+uvicorn
+ollama 

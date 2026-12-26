@@ -1,2 +1,3 @@
 # Claves y variables locales
 .env
+__pycache__/
