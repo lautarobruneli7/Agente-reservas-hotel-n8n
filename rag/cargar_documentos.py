@@ -42,6 +42,7 @@ def leer_documentos():
 
 def main():
     load_dotenv(CARPETA / ".env")
+    # Las claves creadas en MongoDB Atlas (al-) usan otra dirección
     if leer_variable("VOYAGE_API_KEY").startswith("al-"):
         voyageai.api_base = "https://ai.mongodb.com/v1"
     voyage = voyageai.Client(api_key=leer_variable("VOYAGE_API_KEY"), max_retries=3)
